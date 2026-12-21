@@ -265,6 +265,13 @@ def switch_places(events, top=6):
             for (lv, where), n in counts.most_common(top)]
 
 
+def _span_label(a, b):
+    """두 날짜를 '3/2~3/8'처럼 쓴다. 같은 날이면 하루만 쓴다."""
+    if a == b:
+        return '%d/%d' % (a.month, a.day)
+    return '%d/%d~%d/%d' % (a.month, a.day, b.month, b.day)
+
+
 def month_label(key, multi_year):
     return "'%s.%d" % (key[2:4], int(key[5:])) if multi_year else '%d월' % int(key[5:])
 
@@ -292,10 +299,7 @@ def breakdowns(events, night, bucket_by='week'):
         return [period_row(str(key), label_fn(key, groups[key]), core(groups[key], night)) for key in sorted(groups)]
 
     def week_label(_key, evs):
-        a, b = evs[0].t.date(), evs[-1].t.date()
-        if a == b:
-            return '%d/%d' % (a.month, a.day)
-        return '%d/%d~%d/%d' % (a.month, a.day, b.month, b.day)
+        return _span_label(evs[0].t.date(), evs[-1].t.date())
 
     if bucket_by == 'month':
         multi_year = len({e.t.year for e in events}) > 1
@@ -343,12 +347,10 @@ def monthly_trend(events, night):
 
 
 def _busy_at(log, t):
-    """t 시각에 AI가 일하던 구간의 길이(초). 쉬고 있었으면 None."""
+    """t 시각에 AI가 일하던 구간 (시작, 끝). 쉬고 있었으면 None."""
     starts = [b[0] for b in log.busy]
     i = bisect.bisect_right(starts, t) - 1
-    if i >= 0 and log.busy[i][1] > t:
-        return (log.busy[i][1] - log.busy[i][0]).total_seconds()
-    return None
+    return log.busy[i] if i >= 0 and log.busy[i][1] > t else None
 
 
 def from_logs(events, logs):
@@ -362,9 +364,9 @@ def from_logs(events, logs):
         log = logs.get(prev.session)
         if log:
             covered += 1
-            length = _busy_at(log, cur.t)
-            if length is not None:
-                left_runs.append(length)
+            span = _busy_at(log, cur.t)
+            if span:
+                left_runs.append((span[1] - span[0]).total_seconds())
     unfinished = len(left_runs)
     run_by_kind = {k: [] for k in KINDS}
     for e in events:
