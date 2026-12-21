@@ -33,7 +33,7 @@ def parse_args():
     p.add_argument('--focus', choices=sorted(render.PRESETS), default='all')
     p.add_argument('--names', choices=('real', 'alias'), default='real', help='alias는 프로젝트 이름을 가린다')
     p.add_argument('--compare', choices=('previous', 'none'), default='none', help='previous는 직전 같은 길이 기간과 비교한다')
-    p.add_argument('--trend', type=int, default=0, help='월별 추세를 볼 개월 수. 0이면 뺀다')
+    p.add_argument('--trend', type=int, default=0, help='월별 추세를 볼 개월 수. 0이면 제외한다')
     p.add_argument('--night', default='%d-%d' % (C.NIGHT_START, C.NIGHT_END), help='근무 외 시간. 21-6 처럼 쓴다')
     p.add_argument('--format', choices=('html', 'pdf', 'text'), default='html', help='pdf는 HTML과 PDF를 함께 만든다')
     p.add_argument('--out', help='결과 폴더. 기본은 ~/ai-drain-check/<기간>')

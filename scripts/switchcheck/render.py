@@ -259,7 +259,7 @@ def place_label(ctx, place):
 
 
 def score_buckets(ctx):
-    """점수 추이에 쓰는 구간. 하루만 일한 구간은 뺀다."""
+    """점수 추이에 쓰는 구간. 하루만 일한 구간은 제외한다."""
     return [w for w in ctx['breakdowns']['weekly'] if w['days'] >= 2]
 
 
@@ -497,7 +497,7 @@ def sec_projects(ctx):
     top, shown = repos[0], repos[:6]
     rows = ''.join('<tr><td>%s</td><td class="n"><b>%g%%</b></td><td class="n">%d개</td><td class="n">%d개</td><td class="n">%d일</td></tr>'
                    % (esc(namer.repo(r['repo'])), r['share'], r['units'], r['sessions'], r['days']) for r in shown)
-    rest = '<p class="legend">입력이 적은 프로젝트 %d개는 뺐다.</p>' % (len(repos) - len(shown)) if len(repos) > len(shown) else ''
+    rest = '<p class="legend">입력이 적은 프로젝트 %d개는 제외했다.</p>' % (len(repos) - len(shown)) if len(repos) > len(shown) else ''
     return '''<h2 id="section-projects">프로젝트별</h2>
 <p class="take">입력의 <b>%g%%</b>가 %s에 있다. 이 프로젝트에서 작업 폴더 %d개를 썼다.</p>
 <div class="chart-card"><table><tr><th>프로젝트</th><th class="n">입력 비중</th><th class="n">작업 폴더</th><th class="n">세션</th><th class="n">일한 날</th></tr>%s</table>%s</div>''' % (
@@ -514,7 +514,7 @@ def sec_tools(ctx):
     return '''<h2 id="section-tools">도구별 사용</h2>
 <p class="take">도구 사이를 오간 전환은 하루 <b>%s번</b>이다.</p>
 <div class="chart-card"><table><tr><th>도구</th><th class="n">쓴 달</th><th class="n">쓴 날</th><th class="n">하루 입력</th><th class="n">하루 세션</th><th class="n">하루 사용 시간</th><th class="n">입력 비중</th></tr>%s</table>
-<p class="legend">도구마다 그 도구를 쓴 날만 놓고 낸 하루 평균이다. 입력한 날이 %d일 미만인 달은 뺐다.</p></div>''' % (
+<p class="legend">도구마다 그 도구를 쓴 날만 놓고 낸 하루 평균이다. 입력한 날이 %d일 미만인 달은 제외했다.</p></div>''' % (
         num(t['between_per_day']), rows, C.USED_MONTH_MIN_DAYS)
 
 
@@ -535,7 +535,7 @@ def sec_weekly(ctx):
 <p class="take">하루 전환이 가장 많은 %s는 <b>%s</b> (%s번), 가장 적은 %s는 %s (%s번)이다.</p>
 %s
 <div class="chart-card"><table><tr><th>%s</th><th class="n">일한 날</th><th class="n">점수</th><th class="n">하루 전환</th><th class="n">작업 폴더</th><th class="n">프로젝트</th><th class="n">사용 시간</th><th class="n">밤 작업</th></tr>%s</table>
-<p class="legend">일한 날 하루 평균이다. 색칠한 줄은 점수가 가장 높은 구간이다. 하루만 일한 구간은 그래프에서 뺐다.</p></div>''' % (
+<p class="legend">일한 날 하루 평균이다. 색칠한 줄은 점수가 가장 높은 구간이다. 하루만 일한 구간은 그래프에서 제외했다.</p></div>''' % (
         unit, unit, hi['label'], num(hi['switches_per_day']), unit, lo['label'], num(lo['switches_per_day']),
         card('하루 평균 전환 (번)', chart + level_legend()), unit, rows)
 
