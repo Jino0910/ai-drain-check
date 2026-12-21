@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from switchcheck import config as C, goals, metrics, patterns, projects, render, score, settings, sources  # noqa: E402
 
 LONG_PERIOD_DAYS = 112   # 16주
+MIN_INPUTS = 20          # 입력이 이보다 적은 구간은 재지 않는다
 CHROME_PATHS = ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
                 '/Applications/Chromium.app/Contents/MacOS/Chromium',
                 '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
@@ -183,7 +184,7 @@ def main():
         return [e for e in evs if e.t.strftime('%Y-%m') in used] if by_month else evs
 
     def gauge(evs, a, b):
-        if len(evs) < 20:
+        if len(evs) < MIN_INPUTS:
             return None
         kept = {e.session for e in evs}
         logs = sources.read_session_logs(os.path.join(args.claude_dir, 'projects'), a, b, C.MAX_SILENT)
@@ -218,7 +219,7 @@ def main():
         except ValueError:
             sys.exit('기준 기간 형식이 맞지 않습니다: %s (예: 2026-02-01:2026-05-31)' % args.baseline)
         b_events = [e for e in all_events if b_start <= e.t < b_last + timedelta(days=1)]
-        if len(b_events) < 20:
+        if len(b_events) < MIN_INPUTS:
             sys.exit('기준 기간에 입력 기록이 부족합니다. 기록은 %s부터 %s까지 있습니다.' % (first.date(), last.date()))
         baseline = dict(core=metrics.core(b_events, night), name='괜찮았던 때', span=month_span(b_start, b_last))
 
@@ -227,7 +228,7 @@ def main():
         prev_start = start - (end - start)
         if prev_start >= first.replace(hour=0, minute=0, second=0, microsecond=0):
             prev_events = window(prev_start, start)
-            if len(prev_events) >= 20:
+            if len(prev_events) >= MIN_INPUTS:
                 deltas = metrics.deltas(core, metrics.core(prev_events, night))
                 compare_period = '%s ~ %s' % (prev_start.strftime('%Y.%m.%d'), (start - timedelta(days=1)).strftime('%m.%d'))
     trend = []
