@@ -281,6 +281,9 @@ def score_buckets(ctx):
     return [w for w in ctx['breakdowns']['weekly'] if w['days'] >= 2]
 
 
+LOWER_ACTIONS = 4   # 낮추는 방법에 보여 주는 할 일 수
+
+
 def actions_of(ctx, limit=3):
     """유형마다 첫 액션을 먼저, 남는 자리는 둘째 액션으로 채운다."""
     pats = ctx['patterns']
@@ -626,7 +629,7 @@ def sec_lower(ctx):
     cards = ''.join('''<div class="feature-card"><div class="feature-title">%d. %s</div><div class="feature-oneliner">%s</div>
 <div class="feature-why">근거: %s</div><span class="goal">%s <b>%s</b> → <b>%s</b></span></div>'''
                     % (n, esc(a['title']), esc(a['how']), esc(p['evidence']), esc(a['watch']), esc(a['now']), esc(a['target']))
-                    for n, (p, a) in enumerate(actions_of(ctx, 4), 1))
+                    for n, (p, a) in enumerate(actions_of(ctx, LOWER_ACTIONS), 1))
     return '''<p class="take" id="section-lower">%s%s</p>
 <div class="features-section">%s</div>
 <p class="section-intro">두 개만 골라 2~4주 해 보고 다시 점검한다.</p>

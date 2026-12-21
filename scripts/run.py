@@ -160,13 +160,15 @@ def main():
         evs = [e for e in all_events if a <= e.t < b]
         return [e for e in evs if e.t.strftime('%Y-%m') in used] if by_month else evs
 
-    def measure(a, b):
-        evs = window(a, b)
+    def gauge(evs, a, b):
         if len(evs) < 20:
             return None
         kept = {e.session for e in evs}
         logs = sources.read_session_logs(os.path.join(args.claude_dir, 'projects'), a, b, C.MAX_SILENT)
         return dict(events=evs, core=metrics.core(evs, night), logs=metrics.from_logs(evs, {k: v for k, v in logs.items() if k in kept}))
+
+    def measure(a, b):
+        return gauge(window(a, b), a, b)
 
     main_part = measure(start, end)
     if not main_part:

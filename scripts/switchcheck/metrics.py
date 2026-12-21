@@ -274,7 +274,7 @@ def switch_places(events, top=6):
             for (lv, where), n in counts.most_common(top)]
 
 
-def _span_label(a, b):
+def span_label(a, b):
     """두 날짜를 '3/2~3/8'처럼 쓴다. 같은 날이면 하루만 쓴다."""
     if a == b:
         return '%d/%d' % (a.month, a.day)
@@ -308,7 +308,7 @@ def breakdowns(events, night, bucket_by='week'):
         return [period_row(str(key), label_fn(key, groups[key]), core(groups[key], night)) for key in sorted(groups)]
 
     def week_label(_key, evs):
-        return _span_label(evs[0].t.date(), evs[-1].t.date())
+        return span_label(evs[0].t.date(), evs[-1].t.date())
 
     if bucket_by == 'month':
         multi_year = len({e.t.year for e in events}) > 1
@@ -408,7 +408,7 @@ def from_logs(events, logs):
     return dict(
         sessions_with_log=len(sessions & set(logs)), sessions_total=len(sessions),
         switches_checked=covered, unfinished_share=_pct(unfinished, covered),
-        checked_share=_pct(covered, total), checked_span=_span_label(min(days), max(days)) if days else None,
+        checked_share=_pct(covered, total), checked_span=span_label(min(days), max(days)) if days else None,
         left_run_median_s=_median(left_runs), left_run_over5m_share=_pct(sum(r >= 300 for r in left_runs), unfinished),
         left_remain_median_s=_median(left_remain), left_soon_share=_pct(soon, unfinished),
         left_soon_per_day=round(soon / len(days), 1) if days else 0,
