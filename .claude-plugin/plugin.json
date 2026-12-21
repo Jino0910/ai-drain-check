@@ -1,0 +1,4 @@
+{
+  "name": "ai-drain-check",
+  "description": "AI 사용 피로도 점검: Claude Code와 Codex 입력 기록으로 세션 전환 부담을 점수와 리포트로 보여 준다"
+}
