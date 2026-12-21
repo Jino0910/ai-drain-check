@@ -14,7 +14,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from switchcheck import config as C, metrics, patterns, projects, render, score, settings, sources  # noqa: E402
+from switchcheck import config as C, goals, metrics, patterns, projects, render, score, settings, sources  # noqa: E402
 
 LONG_PERIOD_DAYS = 112   # 16주
 CHROME_PATHS = ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -45,6 +45,7 @@ def parse_args():
     p.add_argument('--list', action='store_true', help='리포트를 만들지 않고 기록 범위, 고를 기간, 프로젝트 목록, 저장된 설정만 보여 준다')
     p.add_argument('--remember', action='store_true', help='이번에 쓴 제외할 프로젝트, 묶을 폴더, 기준선을 내 설정 파일에 저장한다. 값이 없으면 지운다')
     p.add_argument('--settings', default=settings.DEFAULT_PATH, help='내 설정 파일 위치')
+    p.add_argument('--goals', default=goals.DEFAULT_PATH, help='점검할 때 고른 목표를 적어 두는 파일 위치. 다음 점검에서 그 뒤의 수치와 견준다')
     p.add_argument('--export-summary', action='store_true', help='이름 없이 숫자만 담은 summary.json을 만든다')
     p.add_argument('--tools', choices=('all',) + tuple(src.id for src in sources.SOURCES), default='all', help='집계할 도구. 기본은 기록이 있는 도구 전부')
     p.add_argument('--claude-dir', default=os.path.expanduser('~/.claude'))
@@ -107,6 +108,27 @@ def to_pdf(html_path, pdf_path):
     except Exception as exc:
         return 'PDF 변환에 실패했습니다: %s' % exc
     return None
+
+
+def follow_up(checks, setup, all_events, end, gauge):
+    """지난 점검에서 정한 목표와 그 뒤의 수치. 견줄 점검이 없으면 None이다. 조건이 달라 견주지 못했으면 skipped에 그 점검 날짜를 담는다."""
+    def after(day):
+        return datetime.strptime(day, '%Y-%m-%d') + timedelta(days=1)
+
+    def days_after(day):
+        return len({e.t.date() for e in all_events if after(day) <= e.t < end})
+
+    def label(day):
+        d = datetime.strptime(day, '%Y-%m-%d').date()
+        return metrics.span_label(d, d)
+
+    found = goals.pick(checks, setup, days_after, C.FOLLOWUP_MIN_DAYS)
+    part = found and gauge([e for e in all_events if after(found['day']) <= e.t < end], after(found['day']), end)
+    if not part:
+        other = goals.pick(checks, None, days_after, C.FOLLOWUP_MIN_DAYS)
+        return dict(skipped=label(other['day'])) if other and not found else None
+    return dict(check=found, day=label(found['day']), core=part['core'], rows=goals.compare(found, part),
+                span=metrics.span_label(after(found['day']).date(), (end - timedelta(days=1)).date()))
 
 
 def preview(args, events, all_events, resolver, start, last_day, period_name, used):
@@ -214,6 +236,12 @@ def main():
         trend = metrics.monthly_trend([e for e in all_events if t_start <= e.t < end], night)
 
     pats = patterns.detect(now['core'], now['logs'])
+    # 기간이 기록의 끝까지 닿는 점검에서만 지난 목표와 견주고 이번 목표를 적어 둔다. 지난 기간을 다시 보는 리포트는 건드리지 않는다
+    current = end > last
+    checks = goals.load(args.goals) if current else []
+    setup = goals.setup_id(dict(exclude=sorted(excluded), merge=sorted((a.strip(), b.strip()) for a, b in merge.items()), tools=args.tools, night=night))
+    followup = follow_up(checks, setup, all_events, end, gauge) if checks else None
+    keep = current and args.format != 'text' and bool(pats)   # 리포트를 만들고 고른 할 일이 있을 때만 적어 둔다
     breakdowns = metrics.breakdowns(events, night, 'month' if by_month else 'week')
     notes = []
     how = {}
@@ -228,9 +256,13 @@ def main():
     if skipped:
         notes.append('<b>제외한 달</b> %s. 입력한 날이 %d일 미만이라 집계에 넣지 않았다.'
                      % (', '.join('%d월' % int(m[5:]) for m in skipped), C.USED_MONTH_MIN_DAYS))
+    if followup and 'skipped' in followup:
+        notes.append('<b>지난 점검</b> %s 점검과 집계 조건(제외한 프로젝트, 묶은 폴더, 도구, 밤 시간대)이 달라 그때 목표와 견주지 않았다.' % followup['skipped'])
+        followup = None
     ctx = dict(core=core, logs=logs, breakdowns=breakdowns, trend=trend, deltas=deltas, compare_period=compare_period,
                patterns=pats, focus=args.focus, night=night, bucket='월' if by_month else '주',
                period_name=period_name, recent=recent, latest=latest, now=now, baseline=baseline, tools=metrics.by_tool(events, night), tool_names=sources.TOOL_NAMES,
+               followup=followup, goals_path=args.goals if keep else None,
                extra_notes=''.join('<li>%s</li>' % n for n in notes),
                namer=projects.Namer(args.names, [r['repo'] for r in breakdowns['repos']]),
                start_label=start.strftime('%Y.%m.%d'), end_label=last_day.strftime('%Y.%m.%d'))
@@ -264,9 +296,17 @@ def main():
                   actions=[dict(title=a['title'], watch=a['watch'], now=a['now'], target=a['target'], evidence=p['evidence'])
                            for p, a in render.actions_of(ctx, 3)],
                   actions_basis=now.get('name') or '고른 기간',
+                  followup=dict(checked=followup['check']['day'], span=followup['span'], days=followup['core']['active_days'],
+                                score_then=followup['check']['score'], score_now=followup['core']['score'],
+                                targets=[dict(title=r['title'], watch=r['watch'], then=r['label'] % r['then'], target=r['label'] % r['target'],
+                                              now=r['label'] % r['now'] if r['now'] is not None else None, status=r['status'])
+                                         for r in followup['rows']]) if followup else None,
                   folders=dict(counts={k: len(v) for k, v in how.items()}, by_name_only=sorted(how.get('폴더 이름으로만 구분', ()))),
                   night_hours='%d-%d' % night, history_range=[str(first.date()), str(last.date())], files={}, warnings=[])
 
+    if keep:
+        goals.save(goals.record(checks, goals.check(str(last.date()), now.get('name') or period_name or '고른 기간', now['core']['score'], setup,
+                                                    [a for _p, a in render.actions_of(ctx, render.LOWER_ACTIONS)])), args.goals)
     if args.format != 'text':
         out = args.out or os.path.expanduser('~/ai-drain-check/%s_%s' % (summary['period']['start'], summary['period']['end']))
         os.makedirs(out, exist_ok=True)

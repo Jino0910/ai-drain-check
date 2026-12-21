@@ -56,9 +56,9 @@ def _day(rng, index, start):
     return out
 
 
-def prompts(seed=7):
+def prompts(seed=7, days=DAYS):
     rng, out = Rng(seed), []
-    for i in range(DAYS):
+    for i in range(days):
         day = FIRST_DAY + timedelta(days=i)
         if day.weekday() == 6 or (day.weekday() == 5 and (i // 7) % 2):
             continue
@@ -90,12 +90,12 @@ def _transcript(rng, rows):
     return lines
 
 
-def build(root, seed=7):
-    """root 아래에 claude, codex 폴더를 만들고 (claude 폴더, codex 폴더)를 돌려준다."""
+def build(root, seed=7, days=DAYS):
+    """root 아래에 claude, codex 폴더를 만들고 (claude 폴더, codex 폴더)를 돌려준다. days를 줄이면 그날까지만 기록이 있는 것처럼 만든다."""
     claude, codex = os.path.join(root, 'claude'), os.path.join(root, 'codex')
     os.makedirs(os.path.join(claude, 'projects', 'fixture'))
     os.makedirs(os.path.join(codex, 'sessions', '2026', '03', '02'))
-    rows = prompts(seed)
+    rows = prompts(seed, days)
     by_session = {}
     with open(os.path.join(claude, 'history.jsonl'), 'w', encoding='utf-8') as ch, \
             open(os.path.join(codex, 'history.jsonl'), 'w', encoding='utf-8') as xh:
@@ -111,7 +111,7 @@ def build(root, seed=7):
                 xh.write(_line(dict(ts=int(t.timestamp()), session_id=_sid(num), text=text)))
             by_session.setdefault((num, folder, tool), []).append(row)
     rng = Rng(seed + 1)
-    log_from = FIRST_DAY + timedelta(days=DAYS - LOG_DAYS)
+    log_from = FIRST_DAY + timedelta(days=days - LOG_DAYS)
     for (num, folder, tool), srows in sorted(by_session.items()):
         if tool == 'codex':
             path = os.path.join(codex, 'sessions', '2026', '03', '02', 'rollout-2026-03-02T09-30-00-%s.jsonl' % _sid(num))

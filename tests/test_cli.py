@@ -14,7 +14,7 @@ PERIOD = ['--from', '2026-03-02', '--to', '2026-04-10']
 
 def run(args, claude, codex, out):
     cmd = [sys.executable, '-B', RUN, '--claude-dir', claude, '--codex-dir', codex,
-           '--settings', os.path.join(out, 'settings.json')] + args
+           '--settings', os.path.join(out, 'settings.json')] + ([] if '--goals' in args else ['--goals', os.path.join(out, 'goals.json')]) + args
     done = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, TZ='Asia/Seoul'))
     return done.returncode, done.stdout, done.stderr
 

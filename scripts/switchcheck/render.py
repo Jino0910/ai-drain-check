@@ -344,6 +344,10 @@ def hero(ctx):
         lines.append(('기준', '0점이 목표가 아니고, 몇 점부터 피곤한지 정해진 선도 없다. 괜찮았던 때를 정하면 그때 점수가 기준선이 된다.'))
         if len(shown) > 1:
             lines.append(('%s 평균과 견주면' % esc(shown[0][0]), rise(shown[0][1], cur) + chips(versus(shown[0][1], cur))))
+    f = ctx['followup']
+    if f:
+        lines.append(('지난 점검 뒤', '%s 점검에서 정한 목표 %d개 중 <b>%d개</b>에 닿았다. 점수는 그때 %d점, 그 뒤 일한 날 %d일은 %d점이다. <a class="see-more" href="#section-followup">목표별로 보기 →</a>'
+                      % (esc(f['day']), len(f['rows']), sum(r['status'] == 'reached' for r in f['rows']), f['check']['score'], f['core']['active_days'], f['core']['score'])))
     todo = actions_of(ctx, 2)
     if todo:
         lines.append(('피로도를 낮추려면', '%s. <a class="see-more" href="#section-p4">낮추는 방법 →</a>' % ', '.join(esc(a['title']) for _p, a in todo)))
@@ -616,6 +620,29 @@ def video_remedies(ctx):
     return card('기본 방법과 지금 내 숫자', '<table><tr><th>방법</th><th>내 기록에서 볼 숫자</th><th class="n">%s</th></tr>%s</table>' % (esc(ctx['now'].get('name') or '지금'), body))
 
 
+# 지난 목표와 견준 상태를 보여 주는 색과 말
+GOAL_STATUS = {'reached': ('good', '목표 도달'), 'closer': ('good', '가까워짐'), 'farther': ('bad', '멀어짐'),
+               'same': ('flat', '비슷함'), 'unknown': ('flat', '확인 못 함')}
+
+
+def sec_followup(ctx):
+    """지난 점검에서 정한 목표와 그 뒤의 수치. 견줄 점검이 없으면 빈 값."""
+    f = ctx['followup']
+    if not f:
+        return ''
+    check, after = f['check'], f['core']
+    rows = ''.join('<tr><td><b>%s</b><br><small>%s</small></td><td class="n hide-s">%s</td><td class="n">%s</td><td class="n"><b>%s</b><br><span class="%s">%s</span></td></tr>'
+                   % ((esc(r['title']), esc(r['watch']), esc(r['label'] % r['then']), esc(r['label'] % r['target']),
+                       esc(r['label'] % r['now']) if r['now'] is not None else '') + GOAL_STATUS[r['status']]) for r in f['rows'])
+    total = '<tr class="key"><td>피로도 점수</td><td class="n hide-s">%d점</td><td class="n"></td><td class="n"><b>%d점</b><br>%s</td></tr>' % (
+        check['score'], after['score'], moved_by(after['score'] - check['score']))
+    body = '''<table><tr><th>할 일</th><th class="n hide-s">그때</th><th class="n">목표</th><th class="n">그 뒤</th></tr>%s%s</table>
+<p class="legend">그때는 %s 평균이고, 그 뒤는 %s 중 일한 날 %d일의 평균이다.%s</p>''' % (
+        rows, total, esc(check['basis']), esc(f['span']), after['active_days'],
+        ' 날이 적어 하루 이틀에 따라 크게 움직인다.' if after['active_days'] < C.FOLLOWUP_FEW_DAYS else '')
+    return '<div id="section-followup">%s</div>' % card('%s 점검에서 정한 목표와 그 뒤' % f['day'], body, wide=True)
+
+
 def sec_lower(ctx):
     """피로도를 낮추는 방법: 점수가 큰 항목, 내 기록에서 고른 할 일, 누구나 해 볼 기본 방법."""
     now = ctx['now']['core']
@@ -630,10 +657,11 @@ def sec_lower(ctx):
 <div class="feature-why">근거: %s</div><span class="goal">%s <b>%s</b> → <b>%s</b></span></div>'''
                     % (n, esc(a['title']), esc(a['how']), esc(p['evidence']), esc(a['watch']), esc(a['now']), esc(a['target']))
                     for n, (p, a) in enumerate(actions_of(ctx, LOWER_ACTIONS), 1))
+    kept = ' 이 목표는 내 컴퓨터(%s)에 적어 두고, 다음 점검에서 그 뒤의 수치와 나란히 보여 준다.' % esc(ctx['goals_path']) if ctx['goals_path'] else ''
     return '''<p class="take" id="section-lower">%s%s</p>
 <div class="features-section">%s</div>
-<p class="section-intro">두 개만 골라 2~4주 해 보고 다시 점검한다.</p>
-%s''' % (take, goal, cards, video_remedies(ctx))
+<p class="section-intro">두 개만 골라 2~4주 해 보고 다시 점검한다.%s</p>
+%s''' % (take, goal, cards, kept, video_remedies(ctx))
 
 
 # ---------- 더 보기
@@ -732,13 +760,13 @@ SECTIONS = {
     'problem': (sec_problem, None), 'empathy': (sec_empathy, None),
     'overview': (sec_overview, None), 'places': (sec_places, None), 'projects': (sec_projects, None),
     'tools': (sec_tools, None), 'weekly': (sec_weekly, None), 'trend': (sec_trend, None), 'review': (sec_review, None),
-    'lower': (sec_lower, None),
+    'followup': (sec_followup, None), 'lower': (sec_lower, None),
     'more': (lambda ctx: '<h2 class="divider" id="section-more">자세한 수치</h2>', '자세한 수치'),
     'leave': (sec_leave, None), 'focus': (sec_focus, None), 'hours': (sec_hours, None), 'notes': (sec_notes, None),
 }
 # 모든 관점이 점수, 문제, 공감, 나의 패턴, 낮추는 방법 순서를 따른다. 관점에 따라 나의 패턴과 뒤쪽 자세한 수치만 달라진다.
 _OPEN = ('score', 'p1', 'problem', 'p2', 'empathy', 'p3', 'overview')
-_SOLVE = ('p4', 'lower')
+_SOLVE = ('p4', 'followup', 'lower')
 PRESETS = {
     'all': _OPEN + ('places', 'projects', 'tools', 'weekly', 'trend') + _SOLVE + ('more', 'leave', 'focus', 'hours', 'notes'),
     'switching': _OPEN + ('places', 'weekly', 'trend') + _SOLVE + ('more', 'leave', 'focus', 'notes'),

@@ -14,6 +14,8 @@ MIN_WEEK_PROMPTS_REPO = 5           # 한 주에 이만큼 입력해야 그 주�
 MIN_WEEK_PROMPTS_UNIT = 3           # 작업(워크트리)도 같은 방식
 RETURN_MIN = 10                     # 떠난 세션에 이 안에(분) 다시 입력하면 다녀온 것으로 본다
 SOON_MIN = 1                        # 떠난 뒤 이 안에(분) 끝난 AI 실행은 조금만 기다리면 됐던 것으로 센다
+FOLLOWUP_MIN_DAYS = 3               # 지난 점검 뒤로 일한 날이 이만큼은 돼야 그때 목표와 견준다
+FOLLOWUP_FEW_DAYS = 7               # 그 뒤로 일한 날이 이보다 적으면 수치가 크게 움직일 수 있다고 적는다
 
 # 지표별 (보통 시작, 높음 시작, 클수록 부담인가)
 THRESHOLDS = {
