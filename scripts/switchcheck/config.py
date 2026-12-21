@@ -12,6 +12,8 @@ LONG_LEN = 80                       # 넘으면 긴 지시
 NIGHT_START, NIGHT_END = 21, 6      # 근무 외 시간 기본값
 MIN_WEEK_PROMPTS_REPO = 5           # 한 주에 이만큼 입력해야 그 주에 맡은 프로젝트로 센다
 MIN_WEEK_PROMPTS_UNIT = 3           # 작업(워크트리)도 같은 방식
+RETURN_MIN = 10                     # 떠난 세션에 이 안에(분) 다시 입력하면 다녀온 것으로 본다
+SOON_MIN = 1                        # 떠난 뒤 이 안에(분) 끝난 AI 실행은 조금만 기다리면 됐던 것으로 센다
 
 # 지표별 (보통 시작, 높음 시작, 클수록 부담인가)
 THRESHOLDS = {
@@ -52,6 +54,7 @@ SCORE_ITEMS = (
     ('night', '하루 밤 작업', 'night_hours_per_day', 0, 3, '%g시간'),
 )
 SCORE_LEVELS = (0, 25, 50, 75, 100)   # 점수 읽는 법 표에 보여 주는 기준 점수
+SCORE_CHANGE_MIN = 3               # 두 구간의 점수 차이가 이보다 작으면 달라졌다고 쓰지 않는다
 
 # 꾸준히 쓴 기간만 집계한다
 USED_MONTH_MIN_DAYS = 5            # 한 달에 이만큼 입력한 날이 있어야 "쓴 달"로 본다

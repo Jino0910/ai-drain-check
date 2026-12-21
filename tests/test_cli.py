@@ -35,6 +35,9 @@ class Cli(unittest.TestCase):
                     page = fh.read()
                 self.assertIn('당신의 피로도 점수는', page)
                 self.assertNotIn('None', page)
+                if focus == 'all':   # 더한 수치가 제자리에 나오는지
+                    for words in ('기준 20% 미만', '떠났던 세션으로', '원래 세션으로 돌아갔다', '떠난 뒤 1분 안에 실행이 끝났다', '에서 확인한 전환'):
+                        self.assertIn(words, page)
 
     def test_text_makes_no_files(self):
         with tempfile.TemporaryDirectory() as out:

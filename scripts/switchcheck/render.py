@@ -153,6 +153,11 @@ def num(v):
     return '{:,}'.format(int(v))
 
 
+def signed(v):
+    """+9.4, -5처럼 부호를 붙인다."""
+    return '%+g' % round(v, 1)
+
+
 def dur(seconds):
     if seconds is None:
         return '-'
@@ -176,6 +181,19 @@ def change(ctx, key):
     worse_up = WORSE_UP.get(key)
     tone = 'neutral' if worse_up is None else ('bad' if (d['diff'] > 0) == worse_up else 'good')
     return '<span class="%s %s">%s %d%%</span>' % ('up' if d['diff'] > 0 else 'down', tone, '▲' if d['diff'] > 0 else '▼', abs(d['pct']))
+
+
+def moved_by(diff):
+    """점수 차이 표시. 점수가 오르면 부담이 늘어난 것이다."""
+    if not diff:
+        return '<span class="flat">0점</span>'
+    return '<span class="%s">%s점</span>' % ('up bad' if diff > 0 else 'down good', signed(diff))
+
+
+def log_basis(logs):
+    """대화 로그로 낸 수치가 어느 범위의 기록인지 한 조각으로."""
+    when = '%s의 ' % logs['checked_span'] if logs['checked_span'] else ''
+    return '대화 로그가 남은 %sClaude Code 세션 %s개(전체 %s개)' % (when, num(logs['sessions_with_log']), num(logs['sessions_total']))
 
 
 def spark(values):
@@ -292,6 +310,20 @@ def versus(base, cur):
     return parts
 
 
+def rise(base, cur, total=True):
+    """점수가 달라진 이유 한 문장: 몇 점 달라졌고 어느 항목에서 달라졌는지. 차이가 작으면 빈 값."""
+    diff = cur['score'] - base['score']
+    if abs(diff) < C.SCORE_CHANGE_MIN:
+        return ''
+    rows = score.changes(base, cur)
+    top = [r for r in (rows if diff > 0 else rows[::-1]) if r['diff'] * diff > 0][:2]
+    head = '<b>%d점</b> %s. ' % (abs(diff), '높다' if diff > 0 else '낮다') if total else ''
+    if not top:
+        return head
+    return '%s점수가 많이 %s 항목은 %s이다.' % (head, '오른' if diff > 0 else '내린',
+                                         ', '.join('%s(%s점)' % (esc(r['name']), signed(r['diff'])) for r in top))
+
+
 def hero(ctx):
     shown = periods(ctx)
     name, cur = shown[-1]
@@ -304,11 +336,11 @@ def hero(ctx):
         diff = cur['score'] - base['core']['score']
         lines.append(('기준', '%s(%s)는 <b class="hl">%d점</b>이었다. 지금은 그때보다 %d점 %s. 목표는 0점이 아니라 그 점수 근처다.'
                       % (base['name'], esc(base['span']), base['core']['score'], abs(diff), '높다' if diff >= 0 else '낮다')))
-        lines.append(('%s와 견주면' % base['name'], chips(versus(base['core'], cur))))
+        lines.append(('%s와 견주면' % base['name'], rise(base['core'], cur, total=False) + chips(versus(base['core'], cur))))
     else:
         lines.append(('기준', '0점이 목표가 아니고, 몇 점부터 피곤한지 정해진 선도 없다. 괜찮았던 때를 정하면 그때 점수가 기준선이 된다.'))
         if len(shown) > 1:
-            lines.append(('%s 평균과 견주면' % esc(shown[0][0]), chips(versus(shown[0][1], cur))))
+            lines.append(('%s 평균과 견주면' % esc(shown[0][0]), rise(shown[0][1], cur) + chips(versus(shown[0][1], cur))))
     todo = actions_of(ctx, 2)
     if todo:
         lines.append(('피로도를 낮추려면', '%s. <a class="see-more" href="#section-p4">낮추는 방법 →</a>' % ', '.join(esc(a['title']) for _p, a in todo)))
@@ -372,7 +404,10 @@ def sec_score(ctx):
     zero, full = score.reference(C.SCORE_LEVELS[0]), score.reference(C.SCORE_LEVELS[-1])
     per = [{i['id']: i for i in score.items(core)} for _n, core, _c in marks]
     order = sorted(range(len(C.SCORE_ITEMS)), key=lambda k: -per[-1][C.SCORE_ITEMS[k][0]]['points'])
-    head = '<tr><th>항목</th>%s<th>%s</th></tr>' % (''.join('<th class="n hide-s">%s</th>' % esc(n) for n, _c, _col in marks[:-1]), esc(cur_name))
+    moved = {r['id']: r['diff'] for r in score.changes(marks[0][1], cur)} if len(marks) > 1 else None   # 가장 앞 구간과 견준 차이
+    versus_name = ctx['baseline']['name'] if ctx['baseline'] else marks[0][0]
+    head = '<tr><th>항목</th>%s<th>%s</th>%s</tr>' % (''.join('<th class="n hide-s">%s</th>' % esc(n) for n, _c, _col in marks[:-1]), esc(cur_name),
+                                                    '<th class="n hide-s">%s 대비</th>' % esc(versus_name) if moved else '')
     rows = []
     for k in order:
         item_id, name = C.SCORE_ITEMS[k][0], C.SCORE_ITEMS[k][1]
@@ -380,10 +415,17 @@ def sec_score(ctx):
         last = per[-1][item_id]
         bar = '<div class="pt"><b>%s</b><div class="bar-track"><div class="bar-fill" style="width:%g%%;background:%s"></div></div><span>%s / %d점</span></div>' % (
             esc(last['value']), 100.0 * last['points'] / last['max'], cur_color, num(last['points']), last['max'])
-        rows.append('<tr><td><b>%s</b><br><small>0점 %s · %d점 %s</small></td>%s<td class="ptcell">%s</td></tr>'
-                    % (esc(name), esc(zero[k]), C.SCORE_ITEM_MAX, esc(full[k]), past, bar))
-    total = '<tr class="key"><td>합계</td>%s<td><b>%d점</b> · %s</td></tr>' % (
-        ''.join('<td class="n hide-s">%d점</td>' % core['score'] for _n, core, _c in marks[:-1]), cur['score'], score.stage(cur['score'])[0])
+        over = '<small>기준 %s %s</small>' % (esc(last['full']), '초과' if last['rising'] else '미만') if last['capped'] else ''
+        rows.append('<tr><td><b>%s</b><br><small>0점 %s · %d점 %s</small></td>%s<td class="ptcell">%s%s</td>%s</tr>'
+                    % (esc(name), esc(zero[k]), C.SCORE_ITEM_MAX, esc(full[k]), past, bar, over,
+                       '<td class="n hide-s">%s</td>' % moved_by(moved[item_id]) if moved else ''))
+    total = '<tr class="key"><td>합계</td>%s<td><b>%d점</b> · %s</td>%s</tr>' % (
+        ''.join('<td class="n hide-s">%d점</td>' % core['score'] for _n, core, _c in marks[:-1]), cur['score'], score.stage(cur['score'])[0],
+        '<td class="n hide-s">%s점</td>' % signed(cur['score'] - marks[0][1]['score']) if moved else '')
+    reading = ['다섯 항목을 %d점씩 더한다.' % C.SCORE_ITEM_MAX, '점수가 큰 항목부터 놓았다.']
+    if any(i['capped'] for i in per[-1].values()):
+        reading.append('기준을 넘은 항목은 %d점에서 멈추고, 넘은 만큼은 점수에 들어가지 않는다.' % C.SCORE_ITEM_MAX)
+    reading.append('전환 기록으로 계산한 값이고, 느끼는 피로를 잰 값은 아니다.')
     return '''<h2 id="section-score">점수 읽는 법</h2>
 <div class="chart-card"><div class="chart-title">점수가 말하는 일하는 방식</div>
 <div class="scale"><div class="track"></div>%s%s%s</div>
@@ -391,8 +433,8 @@ def sec_score(ctx):
 <p class="legend">%s구간 이름은 좋고 나쁨이 아니라 일하는 방식이다. 0점이 목표가 아니다.</p></div>
 <div class="chart-card"><div class="chart-title">%s %d점은 이렇게 나왔다</div>
 <table class="pts">%s%s%s</table>
-<p class="legend">다섯 항목을 %d점씩 더한다. 점수가 큰 항목부터 놓았다. 전환 기록으로 계산한 값이고, 느끼는 피로를 잰 값은 아니다.</p></div>''' % (
-        band, dots, ticks, ''.join(tiles), range_note, esc(cur_name), cur['score'], head, ''.join(rows), total, C.SCORE_ITEM_MAX)
+<p class="legend">%s</p></div>''' % (
+        band, dots, ticks, ''.join(tiles), range_note, esc(cur_name), cur['score'], head, ''.join(rows), total, ' '.join(reading))
 
 
 # ---------- 문제, 공감
@@ -414,11 +456,11 @@ def sec_empathy(ctx):
     scenes = [
         ('탭 다섯 개를 띄워 놓고 일한다', '동시에 연 세션 평균 %s개' % num(m['avg_open']), '가장 많을 때 %d개' % m['peak_open']),
         ('세 번째, 네 번째 탭으로 갔다가 알림이 오면 첫 번째로 돌아간다', '하루 %s번 세션을 옮긴다' % num(m['switches_per_day']),
-         '%s분에 한 번' % num(m['minutes_per_switch']) if m['minutes_per_switch'] else ''),
+         '그중 %g%%는 %d분 안에 떠났던 세션으로 돌아온다' % (m['switch_back_share'], C.RETURN_MIN) if m['switches'] else ''),
     ]
     if logs and logs['left_run_median_s'] is not None:
         scenes.append(('기다리는 10분이 아까워서 세션을 하나 더 띄운다', '전환의 %g%%가 AI 실행이 끝나기 전' % logs['unfinished_share'],
-                       '그때 돌던 실행은 중앙값 %s' % dur(logs['left_run_median_s'])))
+                       '그중 %g%%는 떠난 뒤 %d분 안에 실행이 끝났다' % (logs['left_soon_share'], C.SOON_MIN)))
         scenes.append(('돌아가면 스크롤을 올려 내가 뭘 시켰는지 다시 읽는다', '응답 뒤 10분 넘게 놓아 둔 경우 %g%%' % logs['wait_over10'],
                        '다시 입력하기까지 중앙값 %s' % dur(logs['wait_median_s'])))
         scenes.append(('결국 내가 판단하고 그 결과까지 책임진다', 'AI가 하루 %s번 파일을 고친다' % num(logs['edits_per_day']), '이 기간 PR %s개' % num(logs['prs'])))
@@ -429,7 +471,7 @@ def sec_empathy(ctx):
     rows = ''.join('<tr><td class="q">“%s”</td><td class="me"><b>%s</b><small>%s</small></td></tr>' % (esc(q), esc(big), esc(sub)) for q, big, sub in scenes)
     partial = ''
     if logs and logs['sessions_with_log'] < logs['sessions_total'] * 0.8:
-        partial = '<p class="legend">AI 실행과 파일 수정에 관한 줄은 대화 로그가 남은 최근 세션 %d개(전체 %d개) 기준이다.</p>' % (logs['sessions_with_log'], logs['sessions_total'])
+        partial = '<p class="legend">AI 실행과 파일 수정에 관한 줄은 %s 기준이다.</p>' % log_basis(logs)
     return '''<h2 id="section-empathy">익숙한 장면과 내 기록</h2>
 <div class="chart-card"><table class="scene"><tr><th>장면</th><th>내 기록 (%s)</th></tr>%s</table>%s</div>''' % (
         esc(ctx['period_name'] or '이번 기간'), rows, partial)
@@ -485,10 +527,12 @@ def sec_places(ctx):
     return '''<h2 id="section-places">전환이 생기는 곳</h2>
 <p class="take">전환은 주로 <b>%s</b>에서 생긴다. 하루 %s번, 전체의 %g%%다.</p>
 %s%s
+<p class="section-intro">전환의 <b>%g%%</b>는 떠났던 세션으로 %d분 안에 돌아온다. %g%%는 그다음 전환에서 원래 세션으로 돌아갔다.</p>
 <p class="section-intro">전환의 %g%%는 앞 세션에 입력하고 1분 안에 일어난다. 전환 간격 중앙값은 %s이다.</p>''' % (
         esc(place_label(ctx, top)), num(top['per_day']), top['share'],
         card('전환 종류 (하루 %s번)' % num(m['switches_per_day']), levels, wide=True),
         card('전환이 많은 곳 (하루)', spots + level_legend(), wide=True),
+        m['switch_back_share'], C.RETURN_MIN, m['switch_bounce_share'],
         m['switch_under60'], dur(m['switch_median_s']))
 
 
@@ -598,9 +642,12 @@ def sec_leave(ctx):
         return ''
     most = max(kinds, key=lambda k: m['by_kind'][k]['switch_prob'])
     if logs and logs['left_run_median_s'] is not None:
-        take = '전환의 <b>%g%%</b>는 AI 실행이 끝나기 전에 일어난다. 그때 돌던 실행은 중앙값 %s 길이다.' % (logs['unfinished_share'], dur(logs['left_run_median_s']))
+        take = '전환의 <b>%g%%</b>는 AI 실행이 끝나기 전에 일어난다. 그중 <b>%g%%</b>는 떠난 뒤 %d분 안에 실행이 끝났다. 떠난 뒤 남은 실행 시간은 중앙값 %s다.' % (
+            logs['unfinished_share'], logs['left_soon_share'], C.SOON_MIN, dur(logs['left_remain_median_s']))
     else:
         take = '%s 뒤에 다른 세션으로 가는 비율이 <b>%g%%</b>로 가장 높다.' % (KIND_NAME[most].split(' (')[0], m['by_kind'][most]['switch_prob'])
+    basis = ' AI 실행에 관한 수치는 %s에서 확인한 전환 %s번으로 냈다. 이 기간 전환의 %g%%다.' % (
+        log_basis(logs), num(logs['switches_checked']), logs['checked_share']) if logs else ''
     run = (logs or {}).get('run_by_kind', {})
     rows = ''.join(
         '<tr><td>%s</td><td class="n">%g%%</td><td class="n"><b>%g%%</b></td><td class="n">%s</td></tr>'
@@ -609,7 +656,7 @@ def sec_leave(ctx):
     return '''<h2 id="section-leave">언제 떠나나</h2>
 <p class="take">%s</p>
 <div class="chart-card"><table><tr><th>입력 종류</th><th class="n">입력 중 비중</th><th class="n">바로 다른 세션으로 간 비율</th><th class="n">AI 실행 시간</th></tr>%s</table>
-<p class="legend">입력 내용은 읽지 않고 길이로만 나눴다. AI 실행 시간은 중앙값이다.</p></div>''' % (take, rows)
+<p class="legend">입력 내용은 읽지 않고 길이로만 나눴다. AI 실행 시간은 중앙값이다.%s</p></div>''' % (take, rows, basis)
 
 
 def sec_focus(ctx):
@@ -653,13 +700,13 @@ def sec_review(ctx):
 <tr><td>AI의 파일 수정</td><td class="n">%s번 (파일 %s개)</td></tr>
 <tr><td>연결된 PR</td><td class="n">%s개</td></tr>
 <tr><td>서브에이전트 실행</td><td class="n">%s번</td></tr></table>
-<p class="legend">대화 로그가 남은 Claude Code 세션 %d개 기준이다.</p></div>''' % (
-        num(logs['edits_per_day']), num(logs['edits']), num(logs['files_edited']), num(logs['prs']), num(logs['agents']), logs['sessions_with_log'])
+<p class="legend">%s 기준이다.</p></div>''' % (
+        num(logs['edits_per_day']), num(logs['edits']), num(logs['files_edited']), num(logs['prs']), num(logs['agents']), log_basis(logs))
 
 
 def sec_notes(ctx):
     logs = ctx['logs']
-    log_line = ('Claude Code 세션 %d개 중 대화 로그가 남은 %d개로 계산했다.' % (logs['sessions_total'], logs['sessions_with_log'])) if logs else '이 기간에는 남은 대화 로그가 없어 계산하지 못했다.'
+    log_line = '%s로 계산했다.' % log_basis(logs) if logs else '이 기간에는 남은 대화 로그가 없어 계산하지 못했다.'
     return '''<div class="footnote"><ul>
 <li><b>기준</b> %s에 직접 입력한 기록만 센다. 입력 내용은 읽지 않고 시각, 세션, 작업 폴더, 글자 수만 썼다. 하루 평균은 일한 날 기준이다.</li>
 <li><b>세션 전환</b> %d분 안에 다른 세션에 입력한 경우. <b>작업 폴더</b>는 워크트리 하나를 말하고, 워크트리를 쓰지 않으면 프로젝트 폴더다.</li>

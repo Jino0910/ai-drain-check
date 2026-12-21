@@ -134,6 +134,10 @@ def core(events, night=(C.NIGHT_START, C.NIGHT_END)):
     switches = {lv: [] for lv in SWITCH_LEVELS}
     runs, run = [], 1
     kind_stats = {k: dict(n=0, switched=0, gaps=[]) for k in KINDS}
+    typed = defaultdict(list)   # 세션마다 입력한 시각. 떠난 세션에 언제 다시 입력했는지 찾는 데 쓴다
+    for e in events:
+        typed[e.session].append(e.t)
+    moves, came_back = [], 0
     for prev, cur in zip(events, events[1:]):
         gap = cur.t - prev.t
         within = gap < C.GAP
@@ -145,6 +149,9 @@ def core(events, night=(C.NIGHT_START, C.NIGHT_END)):
                 ks['gaps'].append(gap.total_seconds())
         if within and cur.session != prev.session:
             switches[switch_level(prev, cur)].append(gap.total_seconds())
+            again = bisect.bisect_right(typed[prev.session], cur.t)
+            came_back += again < len(typed[prev.session]) and typed[prev.session][again] - cur.t <= timedelta(minutes=C.RETURN_MIN)
+            moves.append((prev.session, cur.session))
         if within and cur.session == prev.session:
             run += 1
         else:
@@ -153,6 +160,7 @@ def core(events, night=(C.NIGHT_START, C.NIGHT_END)):
     runs.append(run)
     all_gaps = [g for lv in SWITCH_LEVELS for g in switches[lv]]
     n_sw = len(all_gaps)
+    bounced = sum(b == (a[1], a[0]) for a, b in zip(moves, moves[1:]))   # 갔다가 다음 전환에 바로 되돌아온 것
 
     blocks = _focus_blocks(events)
     focus = [b for b in blocks if b >= C.FOCUS_MIN]
@@ -201,6 +209,7 @@ def core(events, night=(C.NIGHT_START, C.NIGHT_END)):
         switches=n_sw, switches_per_hour=round(n_sw / hours, 1) if hours else 0,
         minutes_per_switch=round(n_min / n_sw, 1) if n_sw else None,
         switch_median_s=_median(all_gaps), switch_under60=_pct(sum(g < 60 for g in all_gaps), n_sw),
+        switch_back_share=_pct(came_back, n_sw), switch_bounce_share=_pct(bounced, n_sw),
         by_level={lv: dict(count=len(g), share=_pct(len(g), n_sw), per_hour=round(len(g) / hours, 1) if hours else 0,
                            median_s=_median(g)) for lv, g in switches.items()},
         cross_per_hour=round(len(switches['cross']) / hours, 1) if hours else 0,
@@ -357,17 +366,21 @@ def from_logs(events, logs):
     """대화 로그가 남아 있는 세션으로만 낼 수 있는 지표."""
     if not logs:
         return None
-    covered, left_runs = 0, []
+    covered, total, left_runs, left_remain, days = 0, 0, [], [], set()
     for prev, cur in zip(events, events[1:]):
         if cur.session == prev.session or cur.t - prev.t >= C.GAP:
             continue
+        total += 1
         log = logs.get(prev.session)
         if log:
             covered += 1
+            days.add(cur.t.date())
             span = _busy_at(log, cur.t)
             if span:
                 left_runs.append((span[1] - span[0]).total_seconds())
+                left_remain.append((span[1] - cur.t).total_seconds())
     unfinished = len(left_runs)
+    soon = sum(r <= C.SOON_MIN * 60 for r in left_remain)   # 떠난 뒤 곧 끝난 실행
     run_by_kind = {k: [] for k in KINDS}
     for e in events:
         log = logs.get(e.session)
@@ -395,7 +408,10 @@ def from_logs(events, logs):
     return dict(
         sessions_with_log=len(sessions & set(logs)), sessions_total=len(sessions),
         switches_checked=covered, unfinished_share=_pct(unfinished, covered),
+        checked_share=_pct(covered, total), checked_span=_span_label(min(days), max(days)) if days else None,
         left_run_median_s=_median(left_runs), left_run_over5m_share=_pct(sum(r >= 300 for r in left_runs), unfinished),
+        left_remain_median_s=_median(left_remain), left_soon_share=_pct(soon, unfinished),
+        left_soon_per_day=round(soon / len(days), 1) if days else 0,
         ai_hours=round(len(busy_min) / 60, 1),
         ai_avg=round(sum(busy_min.values()) / len(busy_min), 2) if busy_min else 0,
         ai_2plus=_pct(sum(v >= 2 for v in busy_min.values()), len(busy_min)),

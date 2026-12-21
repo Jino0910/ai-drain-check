@@ -73,12 +73,20 @@ def _session_sprawl(m, logs):
 def _waiting_switch(m, logs):
     if not logs or logs['unfinished_share'] < C.THRESHOLDS['unfinished_share'][0]:
         return None
+    soon = logs['left_soon_per_day']
+    if soon >= 1:   # 조금만 기다리면 끝났을 실행이 하루 한 번은 있을 때
+        then = '그중 %g%%는 떠난 뒤 %d분 안에 실행이 끝났다.' % (logs['left_soon_share'], C.SOON_MIN)
+        wait = _action('곧 끝날 실행은 기다린다', '맡기고 %d분은 그 세션에 머문다. 그 안에 끝나면 결과를 확인하고 넘어간다.' % C.SOON_MIN,
+                       '떠난 뒤 %d분 안에 끝난 실행' % C.SOON_MIN, 'logs.left_soon_per_day', '하루 %g번', soon, _down(soon, 0.5))
+    else:
+        then = '그때 돌던 실행은 중앙값 %s 길이다.' % _dur(logs['left_run_median_s'])
+        wait = _action('5분 안에 끝날 실행은 기다린다', '결과를 확인하고 넘어간다. 오래 걸릴 일만 맡기고 떠난다.',
+                       'AI 실행 중에 떠난 전환', 'logs.unfinished_share', '%g%%', logs['unfinished_share'], max(20, round(logs['unfinished_share'] - 15)))
     return dict(
         severity=logs['unfinished_share'] / C.THRESHOLDS['unfinished_share'][1],
-        evidence='전환의 %g%%가 AI 실행이 끝나기 전에 일어난다. 그때 돌던 실행은 중앙값 %s 길이다.' % (logs['unfinished_share'], _dur(logs['left_run_median_s'])),
+        evidence='전환의 %g%%가 AI 실행이 끝나기 전에 일어난다. %s' % (logs['unfinished_share'], then),
         actions=[
-            _action('5분 안에 끝날 실행은 기다린다', '결과를 확인하고 넘어간다. 오래 걸릴 일만 맡기고 떠난다.',
-                    'AI 실행 중에 떠난 전환', 'logs.unfinished_share', '%g%%', logs['unfinished_share'], max(20, round(logs['unfinished_share'] - 15))),
+            wait,
             _action('떠날 때 돌아와서 볼 것을 한 줄 적는다', '예: "돌아오면 diff에서 테스트 코드만 바뀌었는지 확인".',
                     '응답 뒤 10분 넘게 놓아 둔 비율', 'logs.wait_over10', '%g%%', logs['wait_over10'], max(5, round(logs['wait_over10'] - 5))),
         ])

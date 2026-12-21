@@ -11,10 +11,24 @@ def _points(value, zero, full):
     return round(max(0.0, min(1.0, ratio)) * C.SCORE_ITEM_MAX, 1)
 
 
+def _capped(value, zero, full):
+    """만점 기준을 넘었는가. 넘은 만큼은 점수에 들어가지 않는다."""
+    return value > full if full > zero else value < full
+
+
 def items(m):
-    """항목별 점수. m은 metrics.core()가 낸 수치."""
-    return [dict(id=item_id, name=name, points=_points(m[key], zero, full), max=C.SCORE_ITEM_MAX, value=label % m[key])
+    """항목별 점수. m은 metrics.core()가 낸 수치. capped는 만점 기준(full)을 넘었다는 뜻이고, rising은 값이 클수록 점수가 오르는 항목이다."""
+    return [dict(id=item_id, name=name, points=_points(m[key], zero, full), max=C.SCORE_ITEM_MAX, value=label % m[key],
+                 capped=_capped(m[key], zero, full), full=label % full, rising=full > zero)
             for item_id, name, key, zero, full, label in C.SCORE_ITEMS]
+
+
+def changes(before, after):
+    """두 구간의 항목별 점수 차이. 많이 오른 항목부터 놓는다."""
+    was = {i['id']: i for i in items(before)}
+    rows = [dict(id=i['id'], name=i['name'], before=was[i['id']]['value'], after=i['value'],
+                 diff=round(i['points'] - was[i['id']]['points'], 1)) for i in items(after)]
+    return sorted(rows, key=lambda r: -r['diff'])
 
 
 def total(m):

@@ -22,7 +22,9 @@ CHROME_PATHS = ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
                 '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
 SUMMARY_KEYS = ('score', 'active_days', 'prompts', 'sessions', 'switches_per_day', 'minutes_per_switch', 'level_per_day',
                 'units_per_day', 'repos_per_day', 'sessions_per_day', 'hours_per_day', 'focus_hours_per_day',
-                'night_hours_per_day', 'weekend_days', 'avg_open', 'peak_open', 'switch_under60')
+                'night_hours_per_day', 'weekend_days', 'avg_open', 'peak_open', 'switch_under60', 'switch_back_share', 'switch_bounce_share')
+LOG_KEYS = ('unfinished_share', 'left_run_median_s', 'left_remain_median_s', 'left_soon_share', 'left_soon_per_day', 'wait_over10',
+            'edits_per_day', 'checked_share', 'checked_span')
 
 
 def parse_args():
@@ -232,8 +234,15 @@ def main():
                start_label=start.strftime('%Y.%m.%d'), end_label=last_day.strftime('%Y.%m.%d'))
 
     def numbers(part):
-        return dict({k: part['core'][k] for k in SUMMARY_KEYS}, score_items={i['id']: i['points'] for i in score.items(part['core'])},
+        items = score.items(part['core'])
+        return dict({k: part['core'][k] for k in SUMMARY_KEYS}, score_items={i['id']: i['points'] for i in items},
+                    score_capped=[i['id'] for i in items if i['capped']],
                     score_stage=score.stage(part['core']['score'])[0], score_meaning=score.stage(part['core']['score'])[1])
+
+    # 점수가 달라진 이유: 괜찮았던 때가 있으면 그때와, 없으면 고른 기간 평균과 가장 최근 구간을 견준다
+    base = baseline or (main_part if now is not main_part else None)
+    score_change = dict(base=base.get('name') or period_name or '고른 기간', diff=now['core']['score'] - base['core']['score'],
+                        items=score.changes(base['core'], now['core'])) if base else None
 
     summary = dict(period=dict(start=start.strftime('%Y-%m-%d'), end=last_day.strftime('%Y-%m-%d'), name=period_name or None,
                                skipped_months=skipped),
@@ -242,8 +251,9 @@ def main():
                    latest=dict(numbers(latest), name=latest['name']) if latest else None,
                    baseline=dict(numbers(baseline), name=baseline['name'], span=baseline['span']) if baseline else None,
                    previous={k: v['before'] for k, v in deltas.items()} or None,
+                   score_change=score_change,
                    tools=ctx['tools'],
-                   logs={k: logs[k] for k in ('unfinished_share', 'left_run_median_s', 'wait_over10', 'edits_per_day')} if logs else None,
+                   logs={k: logs[k] for k in LOG_KEYS} if logs else None,
                    patterns=[p['id'] for p in pats])
     # 이름이 들어가는 항목은 summary.json에 넣지 않고 화면 출력에만 둔다
     result = dict(summary=summary, compare_period=compare_period or None,
