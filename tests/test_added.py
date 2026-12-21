@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta
 
 import helper
-from switchcheck import config as C, metrics, score, sources
+from switchcheck import config as C, metrics, patterns, score, sources
 
 
 def at(hour, minute, second=0):
@@ -51,18 +51,42 @@ class LeftRuns(unittest.TestCase):
         out = metrics.from_logs(events, {'A': log})
         self.assertEqual(out['switches_checked'], 2)        # 떠난 세션이 A인 전환만 로그로 확인된다
         self.assertEqual(out['checked_share'], 66.7)        # 전환 3번 중 2번
-        self.assertEqual(out['checked_span'], '3/2')
+        self.assertEqual(out['log_span'], '3/2')
         self.assertEqual(out['unfinished_share'], 100.0)
         self.assertEqual(out['left_remain_median_s'], 255.0)   # 30초와 480초
         self.assertEqual(out['left_soon_share'], 50.0)
         self.assertEqual(out['left_soon_per_day'], 1.0)
+
+    def test_log_span_covers_logged_sessions(self):
+        # 로그가 남은 세션 A에 이틀 입력했고, 로그로 확인되는 전환은 첫날에만 있다
+        log = sources.SessionLog([(at(10, 0), at(10, 5))], [], [], [], [])
+        next_day = at(10, 0) + timedelta(days=1)
+        events = [typed(at(10, 0), 'A'), typed(at(10, 4), 'B'), typed(next_day, 'A')]
+        out = metrics.from_logs(events, {'A': log})
+        self.assertEqual((out['switches_checked'], out['log_span']), (1, '3/2~3/3'))
 
     def test_sample_is_consistent(self):
         _events, _core, logs, _claude, _codex = helper.sample()
         self.assertLessEqual(logs['left_remain_median_s'], logs['left_run_median_s'])   # 남은 시간은 전체 길이보다 길 수 없다
         self.assertTrue(0 <= logs['left_soon_share'] <= 100)
         self.assertTrue(0 < logs['checked_share'] < 100)    # 마지막 2주만 로그가 있다
-        self.assertEqual(logs['checked_span'], '3/30~4/10')  # 3/28은 쉬는 토요일, 3/29는 일요일이다
+        self.assertEqual(logs['log_span'], '3/30~4/10')  # 3/28은 쉬는 토요일, 3/29는 일요일이다
+
+
+class Targets(unittest.TestCase):
+    def test_lowering_target_never_rises(self):
+        self.assertEqual(patterns._lower(48.4, 10, 20), 38)
+        self.assertEqual(patterns._lower(16.1, 5, 5), 11)
+        self.assertEqual(patterns._lower(22, 15, 20), 20)    # 바닥 아래로는 내리지 않는다
+        self.assertEqual(patterns._lower(2, 5, 5), 2)        # 이미 바닥 아래면 지금 값을 지킨다
+
+    def test_every_action_names_a_real_metric(self):
+        _events, core, logs, _claude, _codex = helper.sample()
+        from switchcheck import goals
+        for p in patterns.detect(core, logs):
+            for a in p['actions']:
+                self.assertEqual(goals.read(dict(core=core, logs=logs), a['key']), a['now_value'], a['key'])
+                self.assertEqual(a['now'], a['label'] % a['now_value'])
 
 
 class ScoreNotes(unittest.TestCase):
@@ -82,7 +106,7 @@ class ScoreNotes(unittest.TestCase):
                          [('spread', 12.0), ('switch', 10.0), ('broken', 5.0), ('night', 4.0), ('open', 0.0)])
         self.assertEqual((rows[0]['before'], rows[0]['after']), ('3개', '7.2개'))
         self.assertAlmostEqual(sum(r['diff'] for r in rows), score.total(after) - score.total(before), delta=1)
-        self.assertEqual(score.changes(after, before)[-1]['diff'], -12.0)
+        self.assertEqual(score.changes(after, before)[0]['diff'], -12.0)   # 점수가 내렸으면 많이 내린 항목부터
 
 
 if __name__ == '__main__':

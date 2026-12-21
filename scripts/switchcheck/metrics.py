@@ -404,11 +404,12 @@ def from_logs(events, logs):
     edits = [e for log in logs.values() for e in log.edits]
     edit_days = len({t.date() for t, _ in edits}) or 1
     sessions = {e.session for e in events if e.tool == LOG_TOOL}
+    log_days = {e.t.date() for e in events if e.session in logs}   # 대화 로그가 남은 세션에 입력한 날
     all_runs = [r for v in run_by_kind.values() for r in v]
     return dict(
         sessions_with_log=len(sessions & set(logs)), sessions_total=len(sessions),
         switches_checked=covered, unfinished_share=_pct(unfinished, covered),
-        checked_share=_pct(covered, total), checked_span=span_label(min(days), max(days)) if days else None,
+        checked_share=_pct(covered, total), log_span=span_label(min(log_days), max(log_days)) if log_days else None,
         left_run_median_s=_median(left_runs), left_run_over5m_share=_pct(sum(r >= 300 for r in left_runs), unfinished),
         left_remain_median_s=_median(left_remain), left_soon_share=_pct(soon, unfinished),
         left_soon_per_day=round(soon / len(days), 1) if days else 0,

@@ -24,11 +24,12 @@ def items(m):
 
 
 def changes(before, after):
-    """두 구간의 항목별 점수 차이. 많이 오른 항목부터 놓는다."""
+    """두 구간의 항목별 점수 차이. 총점이 움직인 쪽으로 많이 달라진 항목부터 놓는다."""
     was = {i['id']: i for i in items(before)}
     rows = [dict(id=i['id'], name=i['name'], before=was[i['id']]['value'], after=i['value'],
                  diff=round(i['points'] - was[i['id']]['points'], 1)) for i in items(after)]
-    return sorted(rows, key=lambda r: -r['diff'])
+    way = -1 if total(after) < total(before) else 1
+    return sorted(rows, key=lambda r: -r['diff'] * way)
 
 
 def total(m):

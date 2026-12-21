@@ -192,7 +192,7 @@ def moved_by(diff):
 
 def log_basis(logs):
     """대화 로그로 낸 수치가 어느 범위의 기록인지 한 조각으로."""
-    when = '%s의 ' % logs['checked_span'] if logs['checked_span'] else ''
+    when = '%s의 ' % logs['log_span'] if logs['log_span'] else ''
     return '대화 로그가 남은 %sClaude Code 세션 %s개(전체 %s개)' % (when, num(logs['sessions_with_log']), num(logs['sessions_total']))
 
 
@@ -318,8 +318,7 @@ def rise(base, cur, total=True):
     diff = cur['score'] - base['score']
     if abs(diff) < C.SCORE_CHANGE_MIN:
         return ''
-    rows = score.changes(base, cur)
-    top = [r for r in (rows if diff > 0 else rows[::-1]) if r['diff'] * diff > 0][:2]
+    top = [r for r in score.changes(base, cur) if r['diff'] * diff > 0][:2]
     head = '<b>%d점</b> %s. ' % (abs(diff), '높다' if diff > 0 else '낮다') if total else ''
     if not top:
         return head

@@ -25,7 +25,7 @@ SUMMARY_KEYS = ('score', 'active_days', 'prompts', 'sessions', 'switches_per_day
                 'units_per_day', 'repos_per_day', 'sessions_per_day', 'hours_per_day', 'focus_hours_per_day',
                 'night_hours_per_day', 'weekend_days', 'avg_open', 'peak_open', 'switch_under60', 'switch_back_share', 'switch_bounce_share')
 LOG_KEYS = ('unfinished_share', 'left_run_median_s', 'left_remain_median_s', 'left_soon_share', 'left_soon_per_day', 'wait_over10',
-            'edits_per_day', 'checked_share', 'checked_span')
+            'edits_per_day', 'switches_checked', 'checked_share', 'log_span')
 
 
 def parse_args():
@@ -113,23 +113,31 @@ def to_pdf(html_path, pdf_path):
 
 def follow_up(checks, setup, all_events, end, gauge):
     """지난 점검에서 정한 목표와 그 뒤의 수치. 견줄 점검이 없으면 None이다. 조건이 달라 견주지 못했으면 skipped에 그 점검 날짜를 담는다."""
-    def after(day):
-        return datetime.strptime(day, '%Y-%m-%d') + timedelta(days=1)
+    seen = {}
 
-    def days_after(day):
-        return len({e.t.date() for e in all_events if after(day) <= e.t < end})
+    def since(day):   # 그 점검 다음 날 0시와 그 뒤의 입력
+        if day not in seen:
+            cut = datetime.strptime(day, '%Y-%m-%d') + timedelta(days=1)
+            seen[day] = cut, [e for e in all_events if cut <= e.t < end]
+        return seen[day]
+
+    def days_after(day):   # 그 뒤로 일한 날. 입력이 적어 잴 수 없는 구간은 0으로 친다
+        evs = since(day)[1]
+        return len({e.t.date() for e in evs}) if len(evs) >= MIN_INPUTS else 0
 
     def label(day):
         d = datetime.strptime(day, '%Y-%m-%d').date()
         return metrics.span_label(d, d)
 
     found = goals.pick(checks, setup, days_after, C.FOLLOWUP_MIN_DAYS)
-    part = found and gauge([e for e in all_events if after(found['day']) <= e.t < end], after(found['day']), end)
-    if not part:
+    if not found:
         other = goals.pick(checks, None, days_after, C.FOLLOWUP_MIN_DAYS)
-        return dict(skipped=label(other['day'])) if other and not found else None
-    return dict(check=found, day=label(found['day']), core=part['core'], rows=goals.compare(found, part),
-                span=metrics.span_label(after(found['day']).date(), (end - timedelta(days=1)).date()))
+        return dict(skipped=label(other['day'])) if other else None
+    cut, evs = since(found['day'])
+    part = gauge(evs, cut, end)
+    logs = part['logs'] if part['logs'] and part['logs']['switches_checked'] else None   # 로그로 확인한 전환이 없으면 로그 지표는 견주지 않는다
+    return dict(check=found, day=label(found['day']), core=part['core'], rows=goals.compare(found, dict(core=part['core'], logs=logs)),
+                span=metrics.span_label(cut.date(), all_events[-1].t.date()))
 
 
 def preview(args, events, all_events, resolver, start, last_day, period_name, used):
@@ -240,7 +248,7 @@ def main():
     # 기간이 기록의 끝까지 닿는 점검에서만 지난 목표와 견주고 이번 목표를 적어 둔다. 지난 기간을 다시 보는 리포트는 건드리지 않는다
     current = end > last
     checks = goals.load(args.goals) if current else []
-    setup = goals.setup_id(dict(exclude=sorted(excluded), merge=sorted((a.strip(), b.strip()) for a, b in merge.items()), tools=args.tools, night=night))
+    setup = goals.setup_id(dict(exclude=sorted(excluded), merge=sorted((norm(a), b.strip()) for a, b in merge.items()), tools=args.tools, night=night))
     followup = follow_up(checks, setup, all_events, end, gauge) if checks else None
     keep = current and args.format != 'text' and bool(pats)   # 리포트를 만들고 고른 할 일이 있을 때만 적어 둔다
     breakdowns = metrics.breakdowns(events, night, 'month' if by_month else 'week')
@@ -305,9 +313,6 @@ def main():
                   folders=dict(counts={k: len(v) for k, v in how.items()}, by_name_only=sorted(how.get('폴더 이름으로만 구분', ()))),
                   night_hours='%d-%d' % night, history_range=[str(first.date()), str(last.date())], files={}, warnings=[])
 
-    if keep:
-        goals.save(goals.record(checks, goals.check(str(last.date()), now.get('name') or period_name or '고른 기간', now['core']['score'], setup,
-                                                    [a for _p, a in render.actions_of(ctx, render.LOWER_ACTIONS)])), args.goals)
     if args.format != 'text':
         out = args.out or os.path.expanduser('~/ai-drain-check/%s_%s' % (summary['period']['start'], summary['period']['end']))
         os.makedirs(out, exist_ok=True)
@@ -315,6 +320,9 @@ def main():
         with open(html_path, 'w', encoding='utf-8') as fh:
             fh.write(render.build(ctx))
         result['files']['html'] = html_path
+        if keep:   # 리포트가 만들어진 뒤에 적는다
+            goals.save(goals.record(checks, goals.check(str(last.date()), now.get('name') or period_name or '고른 기간', now['core']['score'], setup,
+                                                        [a for _p, a in render.actions_of(ctx, render.LOWER_ACTIONS)])), args.goals)
         if args.format == 'pdf':
             pdf_path = os.path.join(out, 'report.pdf')
             err = to_pdf(html_path, pdf_path)

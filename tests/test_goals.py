@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import timedelta
 
 import fixture
 import helper
@@ -31,6 +32,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(goals.status(2.0, 2.5, 1.5), 'farther')
         self.assertEqual(goals.status(2.0, 2.5, None), 'unknown')
         self.assertEqual(goals.status(20, 20, 18), 'reached')      # 목표가 그때 값과 같으면 낮추는 목표로 본다
+        self.assertEqual(goals.status(2, 2, 8), 'farther')         # 낮추는 목표에서 값이 늘었다
+        self.assertEqual(goals.status(0, 0.5, 0), 'same')          # 0에서 움직이지 않았다
+        self.assertEqual(goals.status(0, 0.5, 0.2), 'closer')
 
     def test_read(self):
         part = dict(core=dict(units_per_day=3.4, level_per_day=dict(cross=11.1)), logs=dict(unfinished_share=45.6))
@@ -63,8 +67,52 @@ class Rules(unittest.TestCase):
             bad_label = check('2026-04-02', targets=[dict(target(), label='%s %s')])
             percent = check('2026-04-03', targets=[dict(target(), label='%g%%')])
             empty = dict(check('2026-04-04'), targets=[])
-            goals.save([check('2026-04-01'), dict(day='2026-04-02'), bad_label, percent, empty], path)
-            self.assertEqual([c['day'] for c in goals.load(path)], ['2026-04-01', '2026-04-03'])
+            no_such_day = check('2026-02-29')
+            not_a_number = check('2026-04-05', targets=[dict(target(), then=float('nan'))])
+            goals.save([percent, check('2026-04-01'), dict(day='2026-04-02'), bad_label, empty, no_such_day, not_a_number], path)
+            self.assertEqual([c['day'] for c in goals.load(path)], ['2026-04-01', '2026-04-03'])   # 쓸 수 있는 것만, 날짜순으로
+            self.assertEqual(os.listdir(out), ['goals.json'])                                      # 쓰다 만 파일을 남기지 않는다
+
+    def test_save_next_to_the_working_folder(self):
+        with tempfile.TemporaryDirectory() as out:
+            here = os.getcwd()
+            os.chdir(out)
+            try:
+                goals.save([check('2026-04-01')], 'goals.json')    # 폴더 없이 파일 이름만 줘도 된다
+                self.assertEqual(len(goals.load('goals.json')), 1)
+            finally:
+                os.chdir(here)
+
+
+class FollowUp(unittest.TestCase):
+    """run.follow_up이 견줄 점검을 고르고 그 뒤의 수치를 붙이는 규칙."""
+
+    @classmethod
+    def setUpClass(cls):
+        import run as script   # TestCase.run과 이름이 겹치지 않게 한다
+        cls.script = script
+        cls.events, cls.core, _logs, _claude, _codex = helper.sample()
+        cls.end = cls.events[-1].t.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+
+    def follow(self, checks, logs, setup='a'):
+        return self.script.follow_up(checks, setup, self.events, self.end, lambda evs, a, b: dict(core=dict(self.core, active_days=len({e.t.date() for e in evs})), logs=logs))
+
+    def test_no_checked_switch_means_unknown(self):
+        log_goal = [target('logs.unfinished_share', 45.0, 30.0), target()]
+        found = self.follow([check('2026-04-03', targets=log_goal)], dict(switches_checked=0, unfinished_share=0.0))
+        self.assertEqual([r['status'] for r in found['rows']], ['unknown', 'reached'])   # 로그로 확인한 전환이 없으면 닿았다고 하지 않는다
+        found = self.follow([check('2026-04-03', targets=log_goal)], dict(switches_checked=40, unfinished_share=28.0))
+        self.assertEqual(found['rows'][0]['status'], 'reached')
+        self.assertEqual((found['day'], found['span']), ('4/3', '4/4~4/10'))
+
+    def test_picks_a_check_with_enough_days_and_inputs(self):
+        self.assertIsNone(self.follow([check('2026-04-09')], None))                       # 그 뒤로 일한 날이 하루뿐이다
+        self.assertEqual(self.follow([check('2026-04-03'), check('2026-04-09')], None)['check']['day'], '2026-04-03')
+        self.assertEqual(self.follow([check('2026-04-03', setup='b')], None), dict(skipped='4/3'))
+        few = [e for e in self.events if e.t >= self.end - timedelta(days=4)][::40]       # 나흘 동안 입력이 조금뿐인 경우
+        self.assertGreaterEqual(len({e.t.date() for e in few}), 3)
+        self.assertLess(len(few), self.script.MIN_INPUTS)
+        self.assertIsNone(self.script.follow_up([check('2026-04-06')], 'a', few, self.end, lambda *_: self.fail('잴 수 없는 구간을 쟀다')))
 
 
 class Flow(unittest.TestCase):

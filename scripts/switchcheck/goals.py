@@ -4,7 +4,9 @@
 """
 import hashlib
 import json
+import math
 import os
+from datetime import datetime
 
 DEFAULT_PATH = '~/ai-drain-check/goals.json'
 KEEP = 12        # 남겨 두는 점검 수
@@ -14,32 +16,41 @@ NUMBER = (int, float)
 TEXT_KEYS = ('title', 'watch', 'key', 'label')   # 목표마다 글자로 적는 항목. then과 target은 숫자다
 
 
+def _day(check):
+    return datetime.strptime(check['day'], '%Y-%m-%d')
+
+
+def _number(value):
+    return isinstance(value, NUMBER) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _valid(check):
     """읽은 점검이 쓸 수 있는 모양인가. 손으로 고쳤거나 다른 버전이 쓴 파일 때문에 리포트가 멈추지 않게 한다."""
     try:
-        return (all(isinstance(check[k], str) for k in ('day', 'basis', 'setup')) and isinstance(check['score'], NUMBER)
+        return (_day(check) and all(isinstance(check[k], str) for k in ('basis', 'setup')) and _number(check['score'])
                 and len(check['targets']) > 0
-                and all(isinstance(t['then'], NUMBER) and isinstance(t['target'], NUMBER) and all(isinstance(t[k], str) for k in TEXT_KEYS)
+                and all(_number(t['then']) and _number(t['target']) and all(isinstance(t[k], str) for k in TEXT_KEYS)
                         and isinstance(t['label'] % 1.5, str) for t in check['targets']))   # label은 숫자 하나를 넣는 표시 형식이다
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
 
 
 def load(path=DEFAULT_PATH):
-    """적어 둔 점검 목록. 오래된 것부터 놓여 있다."""
+    """적어 둔 점검 목록. 쓸 수 없는 것은 버리고 오래된 것부터 놓는다."""
     try:
         with open(os.path.expanduser(path), encoding='utf-8') as f:
             checks = json.load(f)['checks']
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    return [c for c in checks if _valid(c)] if isinstance(checks, list) else []
+    return sorted((c for c in checks if _valid(c)), key=_day) if isinstance(checks, list) else []
 
 
 def save(checks, path=DEFAULT_PATH):
     path = os.path.expanduser(path)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(dict(checks=checks[-KEEP:]), f, ensure_ascii=False, indent=2)
+    os.replace(path + '.tmp', path)   # 쓰다가 멈춰도 앞서 적어 둔 점검은 남는다
     return path
 
 
@@ -57,7 +68,7 @@ def check(day, basis, score, setup, actions):
 
 def record(checks, new):
     """새 점검을 더한 목록. 같은 날 같은 조건으로 다시 만들면 앞의 것을 바꾼다."""
-    return ([c for c in checks if (c['day'], c['setup']) != (new['day'], new['setup'])] + [new])[-KEEP:]
+    return sorted([c for c in checks if (c['day'], c['setup']) != (new['day'], new['setup'])] + [new], key=_day)[-KEEP:]
 
 
 def pick(checks, setup, days_after, need):
@@ -77,13 +88,16 @@ def read(part, key):
 
 
 def status(then, target, now):
-    """목표와 견준 지금: reached(닿음), closer(가까워짐), farther(멀어짐), same(비슷함), unknown(값 없음)."""
+    """목표와 견준 지금: reached(닿음), closer(가까워짐), farther(멀어짐), same(비슷함), unknown(값 없음).
+
+    낮추는 목표는 그때 값보다 크지 않고 올리는 목표는 그때 값보다 크다. patterns가 목표를 그렇게 잡는다.
+    """
     if now is None:
         return 'unknown'
     down = target <= then   # 낮추는 목표인가
     if now <= target if down else now >= target:
         return 'reached'
-    if abs(now - then) * 100 < SAME_PCT * abs(then):
+    if abs(now - then) * 100 <= SAME_PCT * abs(then):
         return 'same'
     return 'closer' if (now < then) == down else 'farther'
 

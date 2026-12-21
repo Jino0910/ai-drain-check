@@ -26,6 +26,11 @@ def _down(value, ratio):
     return round(value * ratio, 1)
 
 
+def _lower(value, by, floor):
+    """value에서 by만큼 낮춘 목표. floor 아래로는 내리지 않고, 이미 그 아래면 지금 값을 지킨다."""
+    return min(value, max(floor, round(value - by)))
+
+
 def _parallel_tickets(m, logs):
     lv = m['by_level']['same_repo']
     per_day = m['level_per_day']['same_repo']
@@ -81,14 +86,14 @@ def _waiting_switch(m, logs):
     else:
         then = '그때 돌던 실행은 중앙값 %s 길이다.' % _dur(logs['left_run_median_s'])
         wait = _action('5분 안에 끝날 실행은 기다린다', '결과를 확인하고 넘어간다. 오래 걸릴 일만 맡기고 떠난다.',
-                       'AI 실행 중에 떠난 전환', 'logs.unfinished_share', '%g%%', logs['unfinished_share'], max(20, round(logs['unfinished_share'] - 15)))
+                       'AI 실행 중에 떠난 전환', 'logs.unfinished_share', '%g%%', logs['unfinished_share'], _lower(logs['unfinished_share'], 15, 20))
     return dict(
         severity=logs['unfinished_share'] / C.THRESHOLDS['unfinished_share'][1],
         evidence='전환의 %g%%가 AI 실행이 끝나기 전에 일어난다. %s' % (logs['unfinished_share'], then),
         actions=[
             wait,
             _action('떠날 때 돌아와서 볼 것을 한 줄 적는다', '예: "돌아오면 diff에서 테스트 코드만 바뀌었는지 확인".',
-                    '응답 뒤 10분 넘게 놓아 둔 비율', 'logs.wait_over10', '%g%%', logs['wait_over10'], max(5, round(logs['wait_over10'] - 5))),
+                    '응답 뒤 10분 넘게 놓아 둔 비율', 'logs.wait_over10', '%g%%', logs['wait_over10'], _lower(logs['wait_over10'], 5, 5)),
         ])
 
 
@@ -101,7 +106,7 @@ def _quick_ping(m, logs):
         evidence='입력의 %g%%가 %d자 이하이고, 전환의 %g%%가 1분 안에 일어난다.' % (short['share'], C.SHORT_LEN, m['switch_under60']),
         actions=[
             _action('첫 지시에 끝낼 조건을 같이 적는다', '"계속", "커밋해줘" 같은 짧은 입력이 줄어든다. 자주 승인하는 명령은 허용 목록에 넣는다.',
-                    '1분 안에 일어난 전환', 'switch_under60', '%g%%', m['switch_under60'], max(20, round(m['switch_under60'] - 10))),
+                    '1분 안에 일어난 전환', 'switch_under60', '%g%%', m['switch_under60'], _lower(m['switch_under60'], 10, 20)),
         ])
 
 
