@@ -294,7 +294,7 @@ def actions_of(ctx, limit=3):
 
 def periods(ctx):
     """점수와 하루 평균을 나란히 보여 줄 구간. 긴 것부터 놓고 마지막이 가장 최근이다."""
-    out = [(ctx['period_name'] or '이번 기간', ctx['core'])]
+    out = [(ctx['period_label'], ctx['core'])]
     for part in (ctx['recent'], ctx['latest']):
         if part:
             out.append((part['name'], part['core']))
@@ -480,7 +480,7 @@ def sec_empathy(ctx):
         partial = '<p class="legend">AI 실행과 파일 수정에 관한 줄은 %s 기준이다.</p>' % log_basis(logs)
     return '''<h2 id="section-empathy">익숙한 장면과 내 기록</h2>
 <div class="chart-card"><table class="scene"><tr><th>장면</th><th>내 기록 (%s)</th></tr>%s</table>%s</div>''' % (
-        esc(ctx['period_name'] or '이번 기간'), rows, partial)
+        esc(ctx['period_label']), rows, partial)
 
 
 # ---------- 나의 패턴

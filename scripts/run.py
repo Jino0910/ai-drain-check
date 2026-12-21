@@ -174,6 +174,7 @@ def main():
     first, last = all_events[0].t, all_events[-1].t
     start, end, period_name = resolve_period(args, all_events)
     last_day = end - timedelta(days=1)
+    period_label = period_name or metrics.span_label(start.date(), last_day.date())   # 날짜로 준 기간은 그 날짜로 부른다
     if args.remember:
         settings.save(dict(exclude=sorted({n.strip() for item in args.exclude for n in item.split(',') if n.strip()}),
                            merge={a.strip(): b.strip() for a, b in merge.items()}, baseline=args.baseline), args.settings)
@@ -270,7 +271,7 @@ def main():
         followup = None
     ctx = dict(core=core, logs=logs, breakdowns=breakdowns, trend=trend, deltas=deltas, compare_period=compare_period,
                patterns=pats, focus=args.focus, night=night, bucket='월' if by_month else '주',
-               period_name=period_name, recent=recent, latest=latest, now=now, baseline=baseline, tools=metrics.by_tool(events, night), tool_names=sources.TOOL_NAMES,
+               period_name=period_name, period_label=period_label, recent=recent, latest=latest, now=now, baseline=baseline, tools=metrics.by_tool(events, night), tool_names=sources.TOOL_NAMES,
                followup=followup, goals_path=args.goals if keep else None,
                extra_notes=''.join('<li>%s</li>' % n for n in notes),
                namer=projects.Namer(args.names, [r['repo'] for r in breakdowns['repos']]),
@@ -284,7 +285,7 @@ def main():
 
     # 점수가 달라진 이유: 괜찮았던 때가 있으면 그때와, 없으면 고른 기간 평균과 가장 최근 구간을 견준다
     base = baseline or (main_part if now is not main_part else None)
-    score_change = dict(base=base.get('name') or period_name or '고른 기간', diff=now['core']['score'] - base['core']['score'],
+    score_change = dict(base=base.get('name') or period_label, diff=now['core']['score'] - base['core']['score'],
                         items=score.changes(base['core'], now['core'])) if base else None
 
     summary = dict(period=dict(start=start.strftime('%Y-%m-%d'), end=last_day.strftime('%Y-%m-%d'), name=period_name or None,
@@ -304,7 +305,7 @@ def main():
                   top_places=[dict(where=render.place_label(ctx, p), per_day=p['per_day'], share=p['share']) for p in breakdowns['places'][:3]],
                   actions=[dict(title=a['title'], watch=a['watch'], now=a['now'], target=a['target'], evidence=p['evidence'])
                            for p, a in render.actions_of(ctx, 3)],
-                  actions_basis=now.get('name') or '고른 기간',
+                  actions_basis=now.get('name') or period_label,
                   followup=dict(checked=followup['check']['day'], span=followup['span'], days=followup['core']['active_days'],
                                 score_then=followup['check']['score'], score_now=followup['core']['score'],
                                 targets=[dict(title=r['title'], watch=r['watch'], then=r['label'] % r['then'], target=r['label'] % r['target'],
@@ -321,7 +322,7 @@ def main():
             fh.write(render.build(ctx))
         result['files']['html'] = html_path
         if keep:   # 리포트가 만들어진 뒤에 적는다
-            goals.save(goals.record(checks, goals.check(str(last.date()), now.get('name') or period_name or '고른 기간', now['core']['score'], setup,
+            goals.save(goals.record(checks, goals.check(str(last.date()), now.get('name') or period_label, now['core']['score'], setup,
                                                         [a for _p, a in render.actions_of(ctx, render.LOWER_ACTIONS)])), args.goals)
         if args.format == 'pdf':
             pdf_path = os.path.join(out, 'report.pdf')
