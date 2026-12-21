@@ -136,7 +136,7 @@ h2.divider { margin-top: 64px; padding-top: 20px; border-top: 1px solid #cbd5e1;
 @media (max-width: 640px) { .hero { flex-wrap: wrap; } .hero-side { margin-left: 0; } .hero-lines { grid-template-columns: 1fr; gap: 2px 0; } .hero-lines dd { margin-bottom: 8px; } .chart-card { overflow-x: auto; } .stgs { flex-wrap: wrap; } .stg { width: 50% !important; } td.ptcell { width: auto; } .pt .bar-track { display: none; }
   .project-areas, .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } .hide-s { display: none; } .wide .bar-label { width: 150px; } }
 @media print { body { padding: 0; background: white; font-size: 11pt; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .nav-toc { display: none; }
-  .chart-card, .project-area, .feature-card, .hero-card, tr, svg { break-inside: avoid; } h2, .part, .take { break-after: avoid; } .part { margin-top: 36px; } }
+  .chart-card, .project-area, .feature-card, .hero-card, .take, tr, svg { break-inside: avoid; } h2, .part, .take { break-after: avoid; } .part { margin-top: 36px; } }
 @page { size: A4; margin: 15mm 13mm; }
 '''
 
