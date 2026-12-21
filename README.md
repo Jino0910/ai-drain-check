@@ -54,7 +54,7 @@ AI 사용 피로도 점검해줘
 | 말하는 예 | 바뀌는 것 |
 |---|---|
 | `최근 4주만` | 기간 |
-| `OO 프로젝트는 빼고` | 집계에서 뺄 프로젝트 |
+| `OO 프로젝트는 제외하고` | 집계에서 제외할 프로젝트 |
 | `전환 부담 위주로` | 리포트의 관점 |
 | `2~5월을 기준으로 견줘줘` | 덜 피곤했던 때를 기준선으로 |
 
@@ -111,7 +111,7 @@ rm -rf ~/.claude/skills/ai-drain-check
 ```bash
 python3 scripts/run.py --list                        # 기간과 프로젝트 목록만 본다
 python3 scripts/run.py --last auto --format pdf      # 리포트를 만든다
-python3 scripts/run.py --last 4w --exclude 이름1,이름2 # 최근 4주, 프로젝트 두 개를 뺀다
+python3 scripts/run.py --last 4w --exclude 이름1,이름2 # 최근 4주, 프로젝트 두 개를 제외한다
 ```
 
 수치 정의는 `references/metrics.md`, 고를 수 있는 항목은 `references/questions.md`에 있다.

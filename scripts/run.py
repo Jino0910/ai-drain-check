@@ -39,9 +39,9 @@ def parse_args():
     p.add_argument('--out', help='결과 폴더. 기본은 ~/ai-drain-check/<기간>')
     p.add_argument('--baseline', help='피곤하지 않았다고 느낀 기간. 2026-02-01:2026-05-31 처럼 쓴다. 그때 점수를 기준선으로 쓴다')
     p.add_argument('--merge', action='append', default=[], help='다른 프로젝트로 잡힌 워크트리나 클론을 묶는다. 폴더이름=프로젝트이름, 쉼표로 여러 개')
-    p.add_argument('--exclude', action='append', default=[], help='뺄 프로젝트 이름. 쉼표로 여러 개, 여러 번 써도 된다')
+    p.add_argument('--exclude', action='append', default=[], help='제외할 프로젝트 이름. 쉼표로 여러 개, 여러 번 써도 된다')
     p.add_argument('--list', action='store_true', help='리포트를 만들지 않고 기록 범위, 고를 기간, 프로젝트 목록, 저장된 설정만 보여 준다')
-    p.add_argument('--remember', action='store_true', help='이번에 쓴 뺄 프로젝트, 묶을 폴더, 기준선을 내 설정 파일에 저장한다. 값이 없으면 지운다')
+    p.add_argument('--remember', action='store_true', help='이번에 쓴 제외할 프로젝트, 묶을 폴더, 기준선을 내 설정 파일에 저장한다. 값이 없으면 지운다')
     p.add_argument('--settings', default=settings.DEFAULT_PATH, help='내 설정 파일 위치')
     p.add_argument('--export-summary', action='store_true', help='이름 없이 숫자만 담은 summary.json을 만든다')
     p.add_argument('--tools', choices=('all',) + tuple(src.id for src in sources.SOURCES), default='all', help='집계할 도구. 기본은 기록이 있는 도구 전부')
@@ -220,9 +220,9 @@ def main():
         notes.append('<b>작업 폴더 구분</b> 입력이 있었던 폴더 %d곳을 이렇게 알아봤다: %s. 워크트리가 다른 프로젝트로 잡혔으면 묶어서 다시 실행한다.'
                      % (sum(len(v) for v in how.values()), ', '.join('%s %d곳' % (k, len(v)) for k, v in sorted(how.items(), key=lambda kv: -len(kv[1])))))
     if excluded:
-        notes.append('<b>뺀 프로젝트</b> %s' % (', '.join(sorted(excluded)) if args.names == 'real' else '%d개' % len(excluded)))
+        notes.append('<b>제외한 프로젝트</b> %s' % (', '.join(sorted(excluded)) if args.names == 'real' else '%d개' % len(excluded)))
     if skipped:
-        notes.append('<b>뺀 달</b> %s. 입력한 날이 %d일 미만이라 집계에 넣지 않았다.'
+        notes.append('<b>제외한 달</b> %s. 입력한 날이 %d일 미만이라 집계에 넣지 않았다.'
                      % (', '.join('%d월' % int(m[5:]) for m in skipped), C.USED_MONTH_MIN_DAYS))
     ctx = dict(core=core, logs=logs, breakdowns=breakdowns, trend=trend, deltas=deltas, compare_period=compare_period,
                patterns=pats, focus=args.focus, night=night, bucket='월' if by_month else '주',
